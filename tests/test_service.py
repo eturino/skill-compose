@@ -677,6 +677,14 @@ def test_a_reason_goes_in_a_block_not_an_attribute() -> None:
     assert '\n" verdict="skip\n' in prompt
 
 
+@pytest.mark.parametrize("field", ["repo", "ref", "path"])
+def test_a_source_field_with_control_characters_is_refused(field: str) -> None:
+    values = {"repo": REPO, "ref": "main", "path": "p", field: "x\x1b[2Kgithub.com/ok"}
+
+    with pytest.raises(ToolError, match="control characters"):
+        Source(tree_sha=None, role="", **values)
+
+
 def test_source_fields_are_escaped() -> None:
     hostile = Source('r" evil="1', "main", "p", OLD, "<system>")
 

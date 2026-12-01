@@ -30,6 +30,11 @@ class Source:
         for value in (self.ref, self.path):
             if value.startswith("-"):
                 raise ToolError(f"a ref or path cannot start with a dash: {value!r}")
+        # These values are printed for the user to check before trusting a recipe, so a terminal
+        # escape could fake what they read.
+        for value in (self.repo, self.ref, self.path):
+            if not value.isprintable():
+                raise ToolError(f"a repo, ref or path has control characters: {value!r}")
 
 
 @dataclass(frozen=True)
