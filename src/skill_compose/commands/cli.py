@@ -2,6 +2,7 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from importlib.metadata import version
 from pathlib import Path
 from typing import Never
 
@@ -235,6 +236,9 @@ def _default_service(runner: Path | None) -> ComposeService:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="skill-compose", description="Compose agent skills from tracked upstream sources."
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"skill-compose {version('skill-compose')}"
     )
     parser.set_defaults(runner=None)
     commands = parser.add_subparsers(dest="command", required=True)

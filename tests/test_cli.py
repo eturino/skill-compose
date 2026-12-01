@@ -1,4 +1,5 @@
 import json
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -237,3 +238,13 @@ def test_a_reviewer_point_on_a_terminal_shows_control_characters(
     main(["compose", str(folder), "--feedback", "n", "--with-reviewer"], service)
 
     assert capsys.readouterr().out.endswith("x open reviewer point: long^[[1A^[[2K\n")
+
+
+def test_version_prints_the_version_in_pyproject(capsys: pytest.CaptureFixture[str]) -> None:
+    pyproject = Path(__file__).parent.parent / "pyproject.toml"
+    expected = tomllib.loads(pyproject.read_text())["project"]["version"]
+
+    with pytest.raises(SystemExit):
+        main(["--version"])
+
+    assert capsys.readouterr().out == f"skill-compose {expected}\n"

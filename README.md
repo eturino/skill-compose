@@ -51,8 +51,8 @@ A plain fork is a skill with one source. A skill built from several skills has s
 You need `git`, [uv](https://docs.astral.sh/uv/), and an agent: the `claude` CLI (Claude Code, tested with 2.1.333), or any agent behind a `--runner` script. A uv that accepts `exclude-newer = "5 days"` in `pyproject.toml` is required (0.13.10 works).
 
 ```sh
-uv tool install git+https://github.com/eturino/skill-compose
-skill-compose --help
+uv tool install git+https://github.com/eturino/skill-compose@v0.0.1
+skill-compose --version
 ```
 
 From a checkout, `bin/skill-compose <command>` runs the same CLI without installing it.
