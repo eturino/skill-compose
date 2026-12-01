@@ -8,12 +8,14 @@ Why the tool works the way it does. Usage is in the [README](../README.md).
 - **Recipe beside the output.** Each skill folder holds a `compose.toml` with its sources (repo, ref, path, tree SHA, role), a brief and past feedback. The skill files themselves are plain files you commit and can edit by hand. The skill's frontmatter carries nothing of skill-compose.
 - **Catalog.** `~/.agents/skill-compose.toml` lists the skill folders under management, plus an optional default `model`. `adopt` and a first `compose` add a folder. `status`, `eval` and `compose --update` with no skill name run over the whole list.
 - **Pins are git tree SHAs.** The tree SHA of a skill's folder changes only when a file in that folder changes, so unrelated commits to the upstream repo never show up as a change.
-- **Unpinned sources.** A hand-written recipe can leave out `tree-sha`. `status` shows it as `unpinned`, `compose` reads upstream as it is, and `accept` pins it.
+- **Unpinned sources.** A hand-written recipe can leave out `tree-sha`. `status` shows it as `unpinned`, `compose` reads upstream as it is, and `accept` pins the tree that `compose` read.
 - **Scope.** skill-compose looks after skills that are forked, edited locally or built from others. A skill used as it is belongs to its installer (`npx skills`, `gh skill`), and skill-compose keeps its own record, independent of any installer.
 
 ## Upstream change flow
 
 `status` lists sources whose tree SHA moved. `diff` shows the change. `eval` gives an agent verdict per change: `adopt`, `skip` or `partial`, with a reason. `compose <skill> --update` folds adopted changes into the working draft. `accept` re-pins, also after a skip, so the same change stops showing up.
+
+`accept` pins only a tree something showed: `diff`, `eval` and `--update` record the upstream tree SHA they diffed against, and a full `compose` records the tree it read for an unpinned source. The record lives in the cache, one file per skill folder and source. When upstream moved since, `accept` refuses and names the reviewed and upstream SHAs, so a push made after the review never counts as taken. No `--expect <sha>` flag: the tool already knows what it showed, so the user copies no SHA.
 
 Nothing changes before `--update`, and nothing is pinned before `accept`. `--update` runs `eval` itself when a verdict is missing, and the cache makes that free after an `eval`.
 

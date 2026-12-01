@@ -72,7 +72,7 @@ class ComposeService:
     def diff(self, skill: str) -> list[SourceDiff]:
         item = self._resolve(skill)
         return [
-            SourceDiff(item.name, status, self._diff_text(status))
+            SourceDiff(item.name, status, self._diff_text(item, status))
             for status in self._source_statuses(item)
             if status.state == "changed"
         ]
@@ -91,6 +91,18 @@ class ComposeService:
         if gone:
             raise ToolError(f"{item.name}: source gone upstream, fix the recipe by hand: {gone}")
         moved = [status for status in statuses if status.state != "current"]
+        # Pin only the tree a diff, an eval or a draft showed, never one pushed since.
+        unseen = [s for s in moved if self._reviewed(item, s.source) != s.upstream]
+        if unseen:
+            details = ", ".join(
+                f"{s.source.repo} {s.source.path} reviewed "
+                f"{self._reviewed(item, s.source) or 'never'}, upstream {s.upstream}"
+                for s in unseen
+            )
+            raise ToolError(
+                f"{item.name}: upstream is not what was last reviewed: {details}. "
+                "Run diff or eval again (compose for an unpinned source), then accept"
+            )
         if moved:
             pinned = tuple(replace(s.source, tree_sha=s.upstream) for s in statuses)
             store.save_recipe(item.path, replace(item.recipe, sources=pinned))
@@ -105,9 +117,7 @@ class ComposeService:
                 f"{item.name}: a full redraft needs a brief in compose.toml, "
                 "or use --feedback or --update to keep the current draft"
             )
-        sources = "\n\n".join(
-            self._source_text(item.name, source) for source in item.recipe.sources
-        )
+        sources = "\n\n".join(self._source_text(item, source) for source in item.recipe.sources)
         return self._produce(
             item,
             _Task(prompts.draft_prompt(item.name, item.recipe, sources), {}, sources),
@@ -166,7 +176,7 @@ class ComposeService:
                     blocks.append(
                         prompts.change_block(
                             judgement.status.source,
-                            self._diff_text(judgement.status),
+                            self._diff_text(item, judgement.status),
                             judgement.verdict,
                             judgement.reason,
                         )
@@ -253,7 +263,7 @@ class ComposeService:
             case _:
                 _never: Never = status.state
         draft = store.read_draft(item.path)
-        diff = self._diff_text(status)
+        diff = self._diff_text(item, status)
         prompt = prompts.eval_prompt(item.name, item.recipe, draft, status.source, diff)
         cache = self._eval_cache(prompt)
         cached = cache.exists()
@@ -268,18 +278,33 @@ class ComposeService:
         digest = hashlib.sha256(prompt.encode()).hexdigest()
         return self._settings.cache_dir / "eval" / f"{digest}.json"
 
-    def _diff_text(self, status: SourceStatus) -> str:
+    def _diff_text(self, item: Skill, status: SourceStatus) -> str:
         source = status.source
         if source.tree_sha is None or status.upstream is None:
             raise ToolError(f"{source.repo}: {status.state} source has no diff")
-        return self._upstream.diff(source.repo, source.tree_sha, status.upstream)
+        text = self._upstream.diff(source.repo, source.tree_sha, status.upstream)
+        self._review_file(item, source).write_text(status.upstream, encoding="utf-8")
+        return text
 
-    def _source_text(self, skill: str, source: Source) -> str:
+    def _source_text(self, item: Skill, source: Source) -> str:
         sha = source.tree_sha or self._upstream.tree_sha(source.repo, source.ref, source.path)
         if sha is None:
-            raise ToolError(f"{skill}: source gone upstream: {source.repo} {source.path}")
+            raise ToolError(f"{item.name}: source gone upstream: {source.repo} {source.path}")
+        if source.tree_sha is None:
+            self._review_file(item, source).write_text(sha, encoding="utf-8")
         files = self._upstream.read_files(source.repo, sha, source.path)
         return prompts.source_block(source, files)
+
+    def _reviewed(self, item: Skill, source: Source) -> str | None:
+        path = self._review_file(item, source)
+        return path.read_text(encoding="utf-8") if path.exists() else None
+
+    def _review_file(self, item: Skill, source: Source) -> Path:
+        # Repo, ref and path are printable, so a newline cannot join two keys into one.
+        key = "\n".join((str(item.path), source.repo, source.ref, source.path))
+        folder = self._settings.cache_dir / "reviewed"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder / hashlib.sha256(key.encode()).hexdigest()
 
     def _source_statuses(self, item: Skill) -> tuple[SourceStatus, ...]:
         statuses: list[SourceStatus] = []

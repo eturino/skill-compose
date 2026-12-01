@@ -14,6 +14,7 @@ REPO = "https://example.test/up.git"
 FILES_REPLY = json.dumps({"files": {"SKILL.md": "---\nname: x\n---\nnew\n"}})
 ADOPT_REPLY = json.dumps({"verdict": "adopt", "reason": "useful"})
 SKIP_REPLY = json.dumps({"verdict": "skip", "reason": "not relevant"})
+LATER = "d" * 40
 
 
 def source(path: str = "skills/a", sha: str | None = OLD, role: str = "base") -> Source:
@@ -185,10 +186,73 @@ def test_eval_uses_the_catalog_default_model(tmp_path: Path, settings: Settings)
 def test_accept_repins_changed_sources(tmp_path: Path, settings: Settings) -> None:
     folder = make_skill(tmp_path, source())
     service = ComposeService(settings, changed_upstream(), ScriptedRunner())
+    service.diff(str(folder))
 
     service.accept(str(folder))
 
     assert store.load_recipe(folder).sources == (source(sha=NEW),)
+
+
+def test_accept_after_a_skip_pins_the_judged_tree(tmp_path: Path, settings: Settings) -> None:
+    folder = make_skill(tmp_path, source())
+    service = ComposeService(settings, changed_upstream(), ScriptedRunner(SKIP_REPLY))
+    service.evaluate(str(folder), None)
+
+    service.accept(str(folder))
+
+    assert store.load_recipe(folder).sources == (source(sha=NEW),)
+
+
+def test_accept_refuses_a_change_nobody_reviewed(tmp_path: Path, settings: Settings) -> None:
+    folder = make_skill(tmp_path, source())
+    service = ComposeService(settings, changed_upstream(), ScriptedRunner())
+
+    with pytest.raises(ToolError, match=f"{REPO} skills/a reviewed never, upstream {NEW}"):
+        service.accept(str(folder))
+
+
+def test_accept_refuses_when_upstream_moved_after_the_review(
+    tmp_path: Path, settings: Settings
+) -> None:
+    folder = make_skill(tmp_path, source(), source("other", NEW))
+    upstream = changed_upstream()
+    upstream.trees[(REPO, "main", "other")] = NEW
+    service = ComposeService(settings, upstream, ScriptedRunner())
+    service.diff(str(folder))
+    upstream.trees[(REPO, "main", "skills/a")] = LATER
+
+    with pytest.raises(ToolError, match=f"skills/a reviewed {NEW}, upstream {LATER}"):
+        service.accept(str(folder))
+
+    assert store.load_recipe(folder).sources == (source(), source("other", NEW))
+
+
+def test_accept_pins_the_tree_a_draft_read_for_an_unpinned_source(
+    tmp_path: Path, settings: Settings
+) -> None:
+    folder = make_skill(tmp_path, source(sha=None), draft=None)
+    upstream = changed_upstream()
+    upstream.files[NEW] = {"SKILL.md": "text"}
+    service = ComposeService(settings, upstream, ScriptedRunner(FILES_REPLY))
+    service.draft(str(folder), with_reviewer=False, model=None)
+
+    service.accept(str(folder))
+
+    assert store.load_recipe(folder).sources == (source(sha=NEW),)
+
+
+def test_accept_refuses_an_unpinned_source_that_moved_after_the_draft(
+    tmp_path: Path, settings: Settings
+) -> None:
+    folder = make_skill(tmp_path, source(sha=None), draft=None)
+    upstream = changed_upstream()
+    upstream.files[NEW] = {"SKILL.md": "text"}
+    service = ComposeService(settings, upstream, ScriptedRunner(FILES_REPLY))
+    service.draft(str(folder), with_reviewer=False, model=None)
+    upstream.trees[(REPO, "main", "skills/a")] = LATER
+
+    with pytest.raises(ToolError, match=f"reviewed {NEW}, upstream {LATER}"):
+        service.accept(str(folder))
 
 
 def test_accept_refuses_a_gone_source_and_keeps_the_pin(tmp_path: Path, settings: Settings) -> None:

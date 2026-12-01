@@ -64,7 +64,7 @@ From a checkout, `bin/skill-compose <command>` runs the same CLI without install
 | `~/.agents/skill-compose.toml` | The catalog |
 | `~/.agents/custom-skills/` | Where `adopt` copies an `npx skills` install, so you can edit it. Your other skill folders can live anywhere. |
 | `~/.agents/skills/`, `~/.agents/.skill-lock.json` | Read by `adopt`: this is where `npx skills` installs skills and records their source |
-| `~/.cache/skill-compose/` | Upstream clones and cached verdicts |
+| `~/.cache/skill-compose/` | Upstream clones, cached verdicts, and the upstream version each skill was last shown |
 
 `SKILL_COMPOSE_AGENTS_HOME` replaces `~/.agents` and `SKILL_COMPOSE_CACHE` replaces the cache folder. Point both at a temp folder for a trial run away from your real skills:
 
@@ -94,7 +94,7 @@ flowchart LR
 3. `skill-compose eval my-skill` asks an agent whether your skill should take the change, given your brief and your draft.
 4. `skill-compose compose my-skill --update` asks the agent to fold the adopted changes into your files. It pins nothing.
 5. You review the draft in the repo that holds the skill. The `new files:` line names every file the agent created, and `git status --ignored` shows them too, even under a path the repo ignores. Then read `git diff`. A new file deserves the closest look. If the draft is wrong, run `compose my-skill --feedback "keep the old step 3"`. The note is saved in the recipe.
-6. `skill-compose accept my-skill` moves the pin to the upstream version. Do this also after a `skip`, so the same change stops showing up.
+6. `skill-compose accept my-skill` moves the pin to the upstream version that `diff`, `eval` or `compose` last showed. Do this also after a `skip`, so the same change stops showing up. If upstream moved again since then, `accept` refuses and names both versions: run `diff` or `eval` again.
 7. Commit the skill folder with its `compose.toml`.
 
 ## Bring a skill under skill-compose
@@ -120,7 +120,7 @@ Every draft follows one fixed set of skill rules (`SKILL_RULES` in `src/skill_co
 | `compose [skill] --update` | Folds adopted changes into the draft. Pins nothing |
 | `... --trust-recipe` | On `status`, `diff`, `eval`, `accept` and `compose`: adds a folder outside the catalog after you check the repos its recipe clones. Without it such a folder is refused |
 | `compose ... --with-reviewer` | Adds a reviewer, at most 3 rounds. At the limit it prints the open points and leaves the draft |
-| `accept <skill>` | Re-pins the sources to upstream, also after a skip |
+| `accept <skill>` | Re-pins the sources to upstream, also after a skip. Refuses a version no `diff`, `eval` or `compose` showed |
 | `eval ... --runner S`, `compose ... --runner S` | Calls the script `S` instead of `claude`, for Codex, Gemini, the API or anything else |
 
 Exit codes: 0 clean, 1 findings, 2 usage or tool error. Data goes to stdout and messages to stderr.
@@ -149,7 +149,7 @@ role = "base"
 
 To start a new composite, write the folder and this file by hand, leave out `tree-sha`, and run `compose <folder> --trust-recipe`.
 
-`~/.agents/skill-compose.toml` is the catalog: `skills`, a list of folders, and an optional `model`. Clones and cached verdicts live in `~/.cache/skill-compose/`.
+`~/.agents/skill-compose.toml` is the catalog: `skills`, a list of folders, and an optional `model`. Clones, cached verdicts and the last version shown per source live in `~/.cache/skill-compose/`.
 
 ## Safety
 

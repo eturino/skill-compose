@@ -60,6 +60,7 @@ def test_status_json_is_the_versioned_caller_contract(
 
 def test_status_is_clean_after_accept(tmp_path: Path) -> None:
     service, folder = make_service(tmp_path)
+    main(["diff", str(folder)], service)
     main(["accept", str(folder)], service)
 
     assert main(["status", str(folder)], service) == 0
