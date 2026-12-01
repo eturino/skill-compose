@@ -108,14 +108,12 @@ class ComposeService:
         sources = "\n\n".join(
             self._source_text(item.name, source) for source in item.recipe.sources
         )
-        result = self._produce(
+        return self._produce(
             item,
             _Task(prompts.draft_prompt(item.name, item.recipe, sources), {}, sources),
             with_reviewer=with_reviewer,
             model=self._model(model),
         )
-        store.add_to_catalog(self._settings.catalog, item.path)
-        return result
 
     def revise(
         self, skill: str, note: str, *, with_reviewer: bool, model: str | None
@@ -151,6 +149,14 @@ class ComposeService:
             return self._adopt_fork(local.resolve())
         return self._adopt_installed(path.name if path.is_dir() else skill)
 
+    def trust(self, skill: str) -> Skill:
+        path = Path(skill).expanduser()
+        if not (path / store.RECIPE_FILE).is_file():
+            raise ToolError(f"{skill}: no {store.RECIPE_FILE} there")
+        item = Skill(path.resolve(), store.load_recipe(path))
+        store.add_to_catalog(self._settings.catalog, item.path)
+        return item
+
     def _update_one(self, item: Skill, *, with_reviewer: bool, model: str) -> ComposeResult:
         current = store.read_draft(item.path)
         blocks: list[str] = []
@@ -170,7 +176,7 @@ class ComposeService:
                 case _:
                     _never: Never = judgement.verdict
         if not blocks:
-            return ComposeResult(item.name, (), 0, ())
+            return ComposeResult(item.name, (), (), 0, ())
         changes = "\n\n".join(blocks)
         return self._produce(
             item,
@@ -201,9 +207,10 @@ class ComposeService:
             rounds += 1
         if "SKILL.md" not in {**current, **changed}:
             raise ToolError(f"{item.name}: the agent returned no SKILL.md")
+        created = tuple(sorted(name for name in changed if not (item.path / name).exists()))
         # Writes only now, so a failed agent call or a bad path leaves the draft untouched.
         store.write_draft(item.path, changed)
-        return ComposeResult(item.name, tuple(sorted(changed)), rounds, open_points)
+        return ComposeResult(item.name, tuple(sorted(changed)), created, rounds, open_points)
 
     def _ask_draft(self, prompt: str, model: str) -> dict[str, str]:
         reply = self._runner.run(prompt, model)
@@ -338,15 +345,29 @@ class ComposeService:
 
     def _resolve(self, skill: str) -> Skill:
         path = Path(skill).expanduser()
+        catalog = store.load_catalog(self._settings.catalog).skills
         if (path / store.RECIPE_FILE).is_file():
-            return Skill(path.resolve(), store.load_recipe(path))
-        for entry in store.load_catalog(self._settings.catalog).skills:
+            # A recipe picks what git clones and what the prompt obeys, and a cloned skill can ship
+            # its own. Only a folder the user put in the catalog is trusted.
+            recipe = store.load_recipe(path)
+            if path.resolve() not in {entry.resolve() for entry in catalog}:
+                raise ToolError(
+                    f"{path.resolve()}: not in the catalog, so its {store.RECIPE_FILE} is not "
+                    f"trusted. It clones {repos_of(recipe)}. Check them, then rerun with "
+                    "--trust-recipe"
+                )
+            return Skill(path.resolve(), recipe)
+        for entry in catalog:
             if entry.name == skill:
                 return Skill(entry, store.load_recipe(entry))
         raise ToolError(f"{skill}: no {store.RECIPE_FILE} there and not in the catalog")
 
     def _model(self, flag: str | None) -> str:
         return flag or store.load_catalog(self._settings.catalog).model or DEFAULT_MODEL
+
+
+def repos_of(recipe: Recipe) -> str:
+    return ", ".join(sorted({source.repo for source in recipe.sources})) or "nothing"
 
 
 def _reject_escaping_links(folder: Path) -> None:

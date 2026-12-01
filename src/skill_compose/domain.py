@@ -83,6 +83,7 @@ class Judgement:
 class ComposeResult:
     skill: str
     written: tuple[str, ...]
+    created: tuple[str, ...]
     rounds: int
     open_points: tuple[str, ...]
 

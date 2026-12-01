@@ -92,7 +92,7 @@ flowchart LR
 2. `skill-compose diff my-skill` prints what changed upstream since your pin.
 3. `skill-compose eval my-skill` asks an agent whether your skill should take the change, given your brief and your draft.
 4. `skill-compose compose my-skill --update` asks the agent to fold the adopted changes into your files. It pins nothing.
-5. You review the draft in the repo that holds the skill: `git status` for new files, then `git diff`. A new file deserves the closest look, above all a dot-file such as `.envrc`. If the draft is wrong, run `compose my-skill --feedback "keep the old step 3"`. The note is saved in the recipe.
+5. You review the draft in the repo that holds the skill. The `new files:` line names every file the agent created, and `git status --ignored` shows them too, even under a path the repo ignores. Then read `git diff`. A new file deserves the closest look. If the draft is wrong, run `compose my-skill --feedback "keep the old step 3"`. The note is saved in the recipe.
 6. `skill-compose accept my-skill` moves the pin to the upstream version. Do this also after a `skip`, so the same change stops showing up.
 7. Commit the skill folder with its `compose.toml`.
 
@@ -100,7 +100,7 @@ flowchart LR
 
 - A fork with `forked-from` and `fork-base-tree` in its frontmatter, or a `gh skill` install: `skill-compose adopt <folder>`.
 - An `npx skills` install: `skill-compose adopt <name>` copies it to `~/.agents/custom-skills/` and prints the command that removes the original install. It does not run it.
-- A new skill built from others: create the folder, write `compose.toml` by hand with a brief and no `tree-sha`, then run `skill-compose compose <folder>`.
+- A new skill built from others: create the folder, write `compose.toml` by hand with a brief and no `tree-sha`, then run `skill-compose compose <folder> --trust-recipe`.
 
 ### Skill conventions in the prompts
 
@@ -117,6 +117,7 @@ Every draft follows one fixed set of skill rules (`SKILL_RULES` in `src/skill_co
 | `compose <skill> [--model M]` | Full draft from the brief and the pinned sources. A hand edit the brief does not explain is lost |
 | `compose <skill> --feedback "note"` | Revises the current draft and records the note in the recipe |
 | `compose [skill] --update` | Folds adopted changes into the draft. Pins nothing |
+| `... --trust-recipe` | On `status`, `diff`, `eval`, `accept` and `compose`: adds a folder outside the catalog after you check the repos its recipe clones. Without it such a folder is refused |
 | `compose ... --with-reviewer` | Adds a reviewer, at most 3 rounds. At the limit it prints the open points and leaves the draft |
 | `accept <skill>` | Re-pins the sources to upstream, also after a skip |
 | `eval ... --runner S`, `compose ... --runner S` | Calls the script `S` instead of `claude`, for Codex, Gemini, the API or anything else |
@@ -145,15 +146,16 @@ tree-sha = "a8ef561571acbb611de8ff19ba6da75b197c63a8"
 role = "base"
 ```
 
-To start a new composite, write the folder and this file by hand, leave out `tree-sha`, and run `compose`.
+To start a new composite, write the folder and this file by hand, leave out `tree-sha`, and run `compose <folder> --trust-recipe`.
 
 `~/.agents/skill-compose.toml` is the catalog: `skills`, a list of folders, and an optional `model`. Clones and cached verdicts live in `~/.cache/skill-compose/`.
 
 ## Safety
 
 - Upstream text and agent replies are untrusted. The agent runs with no tools and only returns text.
+- A recipe chooses what git clones and what the agent is told, so only folders in the catalog are trusted. A folder outside it, such as a skill someone else published with its own `compose.toml`, is refused with the repos its recipe would clone. Check them, then pass `--trust-recipe` to add the folder to the catalog.
 - Dot-files and dot-folders in a skill folder (`.env`, `.venv`) never go into a prompt.
-- The tool writes only files inside the skill folder. It never writes `compose.toml` or `.git` from agent output, and never deletes a file.
+- The tool writes only files inside the skill folder. From agent output it never writes `compose.toml`, a dot-file or dot-folder, or a name with control characters, and it never deletes a file.
 - Nothing is pinned before `accept`.
 
 ## Develop

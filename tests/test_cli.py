@@ -17,6 +17,7 @@ def make_service(tmp_path: Path, *replies: str) -> tuple[ComposeService, Path]:
     folder.mkdir()
     source = Source(REPO, "main", "skills/a", OLD, "base")
     store.save_recipe(folder, Recipe(brief="b", feedback=(), sources=(source,)))
+    store.add_to_catalog(make_settings(tmp_path).catalog, folder.resolve())
     upstream = FakeUpstream()
     upstream.trees[(REPO, "main", "skills/a")] = NEW
     upstream.diffs[(REPO, OLD, NEW)] = "+line"
@@ -108,6 +109,7 @@ def test_open_reviewer_points_show_when_the_draft_is_unchanged(
 
 def test_empty_catalog_says_so(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     service, _ = make_service(tmp_path)
+    make_settings(tmp_path).catalog.unlink()
 
     code = main(["status"], service)
 
@@ -153,4 +155,35 @@ def test_adopt_of_an_npx_install_warns_the_removal_deletes_the_links(
         "to remove the npx skills install, run: npx skills remove --global grilling\n"
         "warning: that command also deletes the installed copies and any links to them. "
         f"Run it first, then point your agents at {adopted}\n"
+    )
+
+
+def test_trust_recipe_lets_a_new_folder_in(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = make_settings(tmp_path)
+    folder = tmp_path / "new"
+    folder.mkdir()
+    recipe = Recipe(brief="b", feedback=(), sources=(Source(REPO, "main", "p", OLD, ""),))
+    store.save_recipe(folder, recipe)
+    service = ComposeService(settings, FakeUpstream(), ScriptedRunner())
+
+    assert main(["status", str(folder)], service) == 2
+    main(["status", str(folder), "--trust-recipe"], service)
+
+    assert f"trusted {folder.resolve()}: it clones {REPO}" in capsys.readouterr().err
+    assert main(["status", str(folder)], service) == 1
+
+
+def test_compose_lists_new_files_on_their_own_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    draft = json.dumps({"files": {"SKILL.md": "text", "scripts/new.py": "x"}})
+    service, folder = make_service(tmp_path, draft)
+    (folder / "SKILL.md").write_text(OLD)
+
+    main(["compose", str(folder), "--feedback", "n"], service)
+
+    assert capsys.readouterr().out == (
+        "x wrote SKILL.md, scripts/new.py in 1 round(s)\nx new files: scripts/new.py\n"
     )

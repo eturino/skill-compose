@@ -79,8 +79,12 @@ def read_draft(skill_path: Path) -> dict[str, str]:
         relative = path.relative_to(skill_path)
         # A link could pull any local file into a prompt, so links never reach the agent. Dot paths
         # hold local state (.env, .venv) that must not leave the machine either.
-        hidden = any(part.startswith(".") for part in relative.parts)
-        if path.is_symlink() or not path.is_file() or hidden or _is_reserved(relative.parts):
+        if (
+            path.is_symlink()
+            or not path.is_file()
+            or _is_hidden(relative.parts)
+            or _is_reserved(relative.parts)
+        ):
             continue
         try:
             files[relative.as_posix()] = path.read_text(encoding="utf-8")
@@ -108,11 +112,20 @@ def escaping_links(skill_path: Path) -> list[str]:
 
 
 def _safe_target(root: Path, name: str) -> Path:
+    # A control character can rewrite the terminal line that reports the write.
+    if not name.isprintable():
+        raise ToolError(f"agent returned a file name with control characters: {name!r}")
     target = (root / name).resolve()
     relative_parts = target.relative_to(root).parts if target.is_relative_to(root) else None
-    if relative_parts is None or _is_reserved(relative_parts):
-        raise ToolError(f"agent returned a file outside the draft: {name}")
+    # A dot path (.gitignore, .envrc, .venv) can hide files from git status or run on its own,
+    # and the agent never sees one, so it has no reason to write one.
+    if relative_parts is None or _is_hidden(relative_parts) or _is_reserved(relative_parts):
+        raise ToolError(f"agent returned a file outside the draft: {name!r}")
     return target
+
+
+def _is_hidden(parts: tuple[str, ...]) -> bool:
+    return any(part.startswith(".") for part in parts)
 
 
 def _is_reserved(parts: tuple[str, ...]) -> bool:

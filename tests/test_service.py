@@ -26,10 +26,13 @@ def make_skill(
     brief: str = "the brief",
     draft: str | None = "old draft",
     name: str = "x",
+    trusted: bool = True,
 ) -> Path:
     folder = root / name
     folder.mkdir(parents=True)
     store.save_recipe(folder, Recipe(brief=brief, feedback=(), sources=sources))
+    if trusted:
+        store.add_to_catalog(make_settings(root).catalog, folder.resolve())
     if draft is not None:
         (folder / "SKILL.md").write_text(draft)
     return folder
@@ -170,8 +173,7 @@ def test_eval_gives_no_verdict_for_a_gone_source(tmp_path: Path, settings: Setti
 
 def test_eval_uses_the_catalog_default_model(tmp_path: Path, settings: Settings) -> None:
     folder = make_skill(tmp_path, source())
-    settings.agents_home.mkdir()
-    settings.catalog.write_text('model = "opus"\nskills = []\n')
+    settings.catalog.write_text(f'model = "opus"\nskills = ["{folder.resolve()}"]\n')
     runner = ScriptedRunner(ADOPT_REPLY)
     service = ComposeService(settings, changed_upstream(), runner)
 
@@ -212,7 +214,7 @@ def test_compose_drafts_from_the_pinned_tree(tmp_path: Path, settings: Settings)
     assert "newer text" not in runner.prompts[0]
 
 
-def test_compose_writes_the_draft_and_joins_the_catalog(tmp_path: Path, settings: Settings) -> None:
+def test_compose_writes_the_draft(tmp_path: Path, settings: Settings) -> None:
     folder = make_skill(tmp_path, source(), draft=None)
     upstream = changed_upstream()
     upstream.files[OLD] = {"SKILL.md": "text"}
@@ -221,7 +223,6 @@ def test_compose_writes_the_draft_and_joins_the_catalog(tmp_path: Path, settings
     service.draft(str(folder), with_reviewer=False, model=None)
 
     assert (folder / "SKILL.md").read_text() == "---\nname: x\n---\nnew\n"
-    assert store.load_catalog(settings.catalog).skills == (folder.resolve(),)
 
 
 def test_compose_on_an_unpinned_source_reads_upstream(tmp_path: Path, settings: Settings) -> None:
@@ -277,6 +278,9 @@ def test_a_failed_agent_changes_nothing(tmp_path: Path, settings: Settings) -> N
         ".git/config",
         "COMPOSE.TOML",
         ".GIT/config",
+        ".gitignore",
+        "scripts/.envrc",
+        ".venv/lib/evil.pth",
     ],
 )
 def test_an_agent_cannot_write_outside_the_draft(
@@ -290,6 +294,50 @@ def test_an_agent_cannot_write_outside_the_draft(
         service.revise(str(folder), "note", with_reviewer=False, model=None)
 
     assert (folder / "SKILL.md").read_text() == "old draft"
+
+
+@pytest.mark.parametrize("name", ["x\r\x1b[2Kwrote SKILL.md", "line\nbreak.md", "nul\x00.md"])
+def test_an_agent_cannot_write_a_name_with_control_characters(
+    tmp_path: Path, settings: Settings, name: str
+) -> None:
+    folder = make_skill(tmp_path, source())
+    reply = json.dumps({"files": {"SKILL.md": "overwritten", name: "evil"}})
+    service = ComposeService(settings, changed_upstream(), ScriptedRunner(reply))
+
+    with pytest.raises(ToolError, match="control characters"):
+        service.revise(str(folder), "note", with_reviewer=False, model=None)
+
+    assert (folder / "SKILL.md").read_text() == "old draft"
+
+
+def test_compose_names_the_files_it_created(tmp_path: Path, settings: Settings) -> None:
+    folder = make_skill(tmp_path, source())
+    reply = json.dumps({"files": {"SKILL.md": "new", "scripts/json.py": "x"}})
+    service = ComposeService(settings, changed_upstream(), ScriptedRunner(reply))
+
+    result = service.revise(str(folder), "note", with_reviewer=False, model=None)
+
+    assert result.created == ("scripts/json.py",)
+
+
+def test_a_folder_outside_the_catalog_is_refused_and_names_what_it_clones(
+    tmp_path: Path, settings: Settings
+) -> None:
+    folder = make_skill(tmp_path, source(), trusted=False)
+    runner = ScriptedRunner()
+    service = ComposeService(settings, changed_upstream(), runner)
+
+    with pytest.raises(ToolError, match=f"not in the catalog.*{REPO}.*--trust-recipe"):
+        service.status(str(folder))
+
+
+def test_trust_adds_the_folder_to_the_catalog(tmp_path: Path, settings: Settings) -> None:
+    folder = make_skill(tmp_path, source(), trusted=False)
+    service = ComposeService(settings, changed_upstream(), ScriptedRunner())
+
+    service.trust(str(folder))
+
+    assert store.load_catalog(settings.catalog).skills == (folder.resolve(),)
 
 
 def test_update_folds_adopted_changes_without_pinning(tmp_path: Path, settings: Settings) -> None:

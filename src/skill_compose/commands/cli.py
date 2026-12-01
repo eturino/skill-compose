@@ -14,7 +14,7 @@ from skill_compose.domain import (
 )
 from skill_compose.repositories.git import GitUpstream
 from skill_compose.repositories.runners import ClaudeRunner, ScriptRunner
-from skill_compose.services.compose import ComposeService
+from skill_compose.services.compose import ComposeService, repos_of
 from skill_compose.settings import load_settings
 
 CONTRACT_VERSION = 1
@@ -52,6 +52,10 @@ def status_payload(skills: Sequence[SkillStatus]) -> dict[str, object]:
 
 def _dispatch(args: argparse.Namespace, service: ComposeService) -> int:
     command: str = args.command
+    folder: str | None = args.skill
+    if getattr(args, "trust_recipe", False) and folder is not None:
+        trusted = service.trust(folder)
+        print(f"trusted {trusted.path}: it clones {repos_of(trusted.recipe)}", file=sys.stderr)
     match command:
         case "status":
             return _status(service.status(args.skill), as_json=args.json)
@@ -166,6 +170,8 @@ def _compose(args: argparse.Namespace, service: ComposeService) -> int:
 def _print_compose(result: ComposeResult, *, update: bool) -> None:
     if result.written:
         print(f"{result.skill} wrote {', '.join(result.written)} in {result.rounds} round(s)")
+        if result.created:
+            print(f"{result.skill} new files: {', '.join(result.created)}")
     elif update:
         print(f"{result.skill}: draft unchanged, run accept to re-pin any upstream change")
     else:
@@ -243,6 +249,13 @@ def _build_parser() -> argparse.ArgumentParser:
     compose.add_argument("--with-reviewer", action="store_true", help="drafter and reviewer pair")
     compose.add_argument("--model", help="agent model, default from the catalog")
     compose.add_argument("--runner", type=Path, help="agent script instead of claude, see README")
+
+    for command in (status, diff, evaluate, accept, compose):
+        command.add_argument(
+            "--trust-recipe",
+            action="store_true",
+            help="add a folder outside the catalog after checking the repos its recipe clones",
+        )
 
     adopt = commands.add_parser("adopt", help="bring a fork or an npx skills install under compose")
     adopt.add_argument("skill", help="skill path, custom skill name or lock file name")
