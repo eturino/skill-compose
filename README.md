@@ -123,7 +123,7 @@ Every draft follows one fixed set of skill rules (`SKILL_RULES` in `src/skill_co
 | `accept <skill>` | Re-pins the sources to upstream, also after a skip. Refuses a version no `diff`, `eval` or `compose` showed |
 | `eval ... --runner S`, `compose ... --runner S` | Calls the script `S` instead of `claude`, for Codex, Gemini, the API or anything else |
 
-Exit codes: 0 clean, 1 findings, 2 usage or tool error. Data goes to stdout and messages to stderr.
+Exit codes: 0 clean, 1 findings, 2 usage or tool error. Data goes to stdout and messages to stderr. A run over the whole catalog prints one error line per broken skill (a deleted folder, an unreachable repo), carries on with the rest and exits 2.
 
 ### Another agent
 

@@ -94,6 +94,14 @@ class ComposeResult:
 
 
 @dataclass(frozen=True)
+class Batch[T]:
+    """Results of a run over one skill or the catalog, and one error line per skill that failed."""
+
+    results: tuple[T, ...]
+    errors: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class AdoptResult:
     skill: str
     path: Path

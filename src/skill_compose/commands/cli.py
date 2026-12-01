@@ -1,12 +1,13 @@
 import argparse
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from importlib.metadata import version
 from pathlib import Path
 from typing import Never
 
 from skill_compose.domain import (
+    Batch,
     ComposeResult,
     Judgement,
     SkillStatus,
@@ -64,11 +65,12 @@ def _dispatch(args: argparse.Namespace, service: ComposeService) -> int:
         print(f"trusted {trusted.path}: it clones {repos_of(trusted.recipe)}", file=sys.stderr)
     match command:
         case "status":
-            return _status(service.status(args.skill), as_json=args.json)
+            return _batch(service.status(args.skill), lambda r: _status(r, as_json=args.json))
         case "diff":
             return _diff(args.skill, service)
         case "eval":
-            return _eval(service.evaluate(args.skill, args.model), as_json=args.json)
+            run = service.evaluate(args.skill, args.model)
+            return _batch(run, lambda r: _eval(r, as_json=args.json))
         case "accept":
             return _accept(args.skill, service)
         case "compose":
@@ -160,18 +162,33 @@ def _eval(judgements: Sequence[Judgement], *, as_json: bool) -> int:
 def _compose(args: argparse.Namespace, service: ComposeService) -> int:
     reviewer: bool = args.with_reviewer
     if args.update:
-        results = service.update(args.skill, with_reviewer=reviewer, model=args.model)
-    elif args.feedback is not None:
+        return _batch(
+            service.update(args.skill, with_reviewer=reviewer, model=args.model),
+            lambda results: _print_composed(results, update=True),
+        )
+    if args.feedback is not None:
         results = [
             service.revise(args.skill, args.feedback, with_reviewer=reviewer, model=args.model)
         ]
     else:
         results = [service.draft(args.skill, with_reviewer=reviewer, model=args.model)]
+    return _print_composed(results, update=False)
+
+
+def _print_composed(results: Sequence[ComposeResult], *, update: bool) -> int:
     if not results:
         print("skill-compose: the catalog is empty", file=sys.stderr)
     for result in results:
-        _print_compose(result, update=args.update)
+        _print_compose(result, update=update)
     return EXIT_FINDINGS if any(r.open_points for r in results) else EXIT_CLEAN
+
+
+def _batch[T](run: Batch[T], show: Callable[[Sequence[T]], int]) -> int:
+    # With every skill broken, the result printer would report an empty catalog.
+    code = show(run.results) if run.results or not run.errors else EXIT_ERROR
+    for error in run.errors:
+        print(f"skill-compose: {error}", file=sys.stderr)
+    return EXIT_ERROR if run.errors else code
 
 
 def _print_compose(result: ComposeResult, *, update: bool) -> None:

@@ -78,6 +78,31 @@ def test_a_tool_error_exits_two_on_stderr(
     assert "missing" in captured.err
 
 
+def test_a_broken_catalog_entry_is_one_error_line_and_exits_two(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    service, _ = make_service(tmp_path)
+    store.add_to_catalog(make_settings(tmp_path).catalog, tmp_path / "deleted")
+
+    code = main(["status"], service)
+
+    captured = capsys.readouterr()
+    assert (code, captured.out) == (2, f"x changed {REPO} skills/a {OLD} -> {NEW}\n")
+    assert captured.err.startswith("skill-compose: deleted: cannot read recipe ")
+    assert captured.err.count("\n") == 1
+
+
+def test_a_catalog_with_only_broken_entries_does_not_say_it_is_empty(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    service, folder = make_service(tmp_path)
+    (folder / "compose.toml").unlink()
+
+    main(["status"], service)
+
+    assert "the catalog is empty" not in capsys.readouterr().err
+
+
 def test_compose_without_skill_or_update_is_a_usage_error(tmp_path: Path) -> None:
     service, _ = make_service(tmp_path)
 

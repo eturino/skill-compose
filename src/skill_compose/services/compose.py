@@ -2,6 +2,7 @@ import hashlib
 import json
 import re
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Never, cast
@@ -10,6 +11,7 @@ from skill_compose.domain import (
     GITHUB_URL,
     OWNER_REPO,
     AdoptResult,
+    Batch,
     ComposeResult,
     Judgement,
     Recipe,
@@ -63,11 +65,10 @@ class ComposeService:
         self._upstream = upstream
         self._runner = runner
 
-    def status(self, skill: str | None) -> list[SkillStatus]:
-        return [
-            SkillStatus(item.name, item.path, self._source_statuses(item))
-            for item in self._targets(skill)
-        ]
+    def status(self, skill: str | None) -> Batch[SkillStatus]:
+        return self._each(
+            skill, lambda item: [SkillStatus(item.name, item.path, self._source_statuses(item))]
+        )
 
     def diff(self, skill: str) -> list[SourceDiff]:
         item = self._resolve(skill)
@@ -77,12 +78,9 @@ class ComposeService:
             if status.state == "changed"
         ]
 
-    def evaluate(self, skill: str | None, model: str | None) -> list[Judgement]:
-        return [
-            judgement
-            for item in self._targets(skill)
-            for judgement in self._judge_skill(item, self._model(model))
-        ]
+    def evaluate(self, skill: str | None, model: str | None) -> Batch[Judgement]:
+        chosen = self._model(model)
+        return self._each(skill, lambda item: self._judge_skill(item, chosen))
 
     def accept(self, skill: str) -> list[SourceStatus]:
         item = self._resolve(skill)
@@ -145,12 +143,11 @@ class ComposeService:
 
     def update(
         self, skill: str | None, *, with_reviewer: bool, model: str | None
-    ) -> list[ComposeResult]:
+    ) -> Batch[ComposeResult]:
         chosen = self._model(model)
-        return [
-            self._update_one(item, with_reviewer=with_reviewer, model=chosen)
-            for item in self._targets(skill)
-        ]
+        return self._each(
+            skill, lambda item: [self._update_one(item, with_reviewer=with_reviewer, model=chosen)]
+        )
 
     def adopt(self, skill: str) -> AdoptResult:
         path = Path(skill).expanduser()
@@ -362,11 +359,18 @@ class ComposeService:
                 f"{skill}: not a folder in {self._settings.custom_skills} and not in {lock}"
             ) from error
 
-    def _targets(self, skill: str | None) -> list[Skill]:
+    def _each[T](self, skill: str | None, work: Callable[[Skill], list[T]]) -> Batch[T]:
         if skill is not None:
-            return [self._resolve(skill)]
-        catalog = store.load_catalog(self._settings.catalog)
-        return [Skill(path, store.load_recipe(path)) for path in catalog.skills]
+            return Batch(tuple(work(self._resolve(skill))), ())
+        results: list[T] = []
+        errors: list[str] = []
+        # A deleted folder or an unreachable repo must not stop the other skills in the catalog.
+        for path in store.load_catalog(self._settings.catalog).skills:
+            try:
+                results += work(Skill(path, store.load_recipe(path)))
+            except ToolError as error:
+                errors.append(f"{path.name}: {error}")
+        return Batch(tuple(results), tuple(errors))
 
     def _resolve(self, skill: str) -> Skill:
         path = Path(skill).expanduser()

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from fakes import NEW, OLD, SAME, FakeUpstream, ScriptedRunner, make_settings
 
-from skill_compose.domain import Recipe, Source, SourceStatus, ToolError
+from skill_compose.domain import Batch, Recipe, SkillStatus, Source, SourceStatus, ToolError
 from skill_compose.repositories import store
 from skill_compose.services import prompts
 from skill_compose.services.compose import ComposeService
@@ -64,7 +64,7 @@ def test_status_reports_each_source_state(tmp_path: Path, settings: Settings) ->
 
     result = ComposeService(settings, upstream, ScriptedRunner()).status(str(folder))
 
-    assert result[0].sources == (
+    assert result.results[0].sources == (
         SourceStatus(current, SAME, "current"),
         SourceStatus(changed, NEW, "changed"),
         SourceStatus(gone, None, "gone"),
@@ -80,7 +80,79 @@ def test_status_without_a_skill_runs_over_the_catalog(tmp_path: Path, settings: 
 
     result = ComposeService(settings, changed_upstream(), ScriptedRunner()).status(None)
 
-    assert [item.name for item in result] == ["first", "second"]
+    assert [item.name for item in result.results] == ["first", "second"]
+
+
+def test_a_catalog_run_skips_a_missing_folder(tmp_path: Path, settings: Settings) -> None:
+    make_skill(tmp_path, source(), name="first")
+    store.add_to_catalog(settings.catalog, tmp_path / "deleted")
+
+    result = ComposeService(settings, changed_upstream(), ScriptedRunner()).status(None)
+
+    assert result.results == (
+        SkillStatus(
+            "first", (tmp_path / "first").resolve(), (SourceStatus(source(), NEW, "changed"),)
+        ),
+    )
+
+
+def test_a_catalog_run_names_a_missing_folder(tmp_path: Path, settings: Settings) -> None:
+    store.add_to_catalog(settings.catalog, tmp_path / "deleted")
+
+    result = ComposeService(settings, changed_upstream(), ScriptedRunner()).status(None)
+
+    recipe = tmp_path / "deleted" / "compose.toml"
+    assert result.errors == (
+        f"deleted: cannot read recipe {recipe}: [Errno 2] No such file or directory: '{recipe}'",
+    )
+
+
+def test_a_catalog_run_names_an_unreachable_repo(tmp_path: Path, settings: Settings) -> None:
+    make_skill(tmp_path, source(), name="first")
+    upstream = changed_upstream()
+    upstream.unreachable.add(REPO)
+
+    result = ComposeService(settings, upstream, ScriptedRunner()).status(None)
+
+    assert result == Batch((), (f"first: git clone {REPO} failed: repository not found",))
+
+
+def test_eval_over_the_catalog_carries_on_past_an_unreachable_repo(
+    tmp_path: Path, settings: Settings
+) -> None:
+    make_skill(tmp_path, Source("https://gone.test/r.git", "main", "p", OLD, ""), name="first")
+    make_skill(tmp_path, source(), name="second")
+    upstream = changed_upstream()
+    upstream.unreachable.add("https://gone.test/r.git")
+
+    result = ComposeService(settings, upstream, ScriptedRunner(ADOPT_REPLY)).evaluate(None, None)
+
+    assert [(item.skill, item.verdict) for item in result.results] == [("second", "adopt")]
+
+
+def test_update_over_the_catalog_carries_on_past_an_unreachable_repo(
+    tmp_path: Path, settings: Settings
+) -> None:
+    make_skill(tmp_path, Source("https://gone.test/r.git", "main", "p", OLD, ""), name="first")
+    make_skill(tmp_path, source(), name="second")
+    upstream = changed_upstream()
+    upstream.unreachable.add("https://gone.test/r.git")
+    service = ComposeService(settings, upstream, ScriptedRunner(ADOPT_REPLY, FILES_REPLY))
+
+    result = service.update(None, with_reviewer=False, model=None)
+
+    assert [item.skill for item in result.results] == ["second"]
+
+
+def test_a_named_skill_with_an_unreachable_repo_still_fails(
+    tmp_path: Path, settings: Settings
+) -> None:
+    make_skill(tmp_path, source(), name="first")
+    upstream = changed_upstream()
+    upstream.unreachable.add(REPO)
+
+    with pytest.raises(ToolError, match="repository not found"):
+        ComposeService(settings, upstream, ScriptedRunner()).status("first")
 
 
 def test_a_catalog_name_resolves_to_its_folder(tmp_path: Path, settings: Settings) -> None:
@@ -89,7 +161,7 @@ def test_a_catalog_name_resolves_to_its_folder(tmp_path: Path, settings: Setting
 
     result = ComposeService(settings, changed_upstream(), ScriptedRunner()).status("x")
 
-    assert result[0].path == folder
+    assert result.results[0].path == folder
 
 
 def test_an_unknown_skill_is_an_error(settings: Settings) -> None:
@@ -114,7 +186,11 @@ def test_eval_returns_the_agent_verdict(tmp_path: Path, settings: Settings) -> N
 
     result = service.evaluate(str(folder), "haiku")
 
-    assert (result[0].verdict, result[0].reason, result[0].cached) == ("adopt", "useful", False)
+    assert (result.results[0].verdict, result.results[0].reason, result.results[0].cached) == (
+        "adopt",
+        "useful",
+        False,
+    )
 
 
 def test_eval_reads_a_fenced_reply(tmp_path: Path, settings: Settings) -> None:
@@ -124,7 +200,7 @@ def test_eval_reads_a_fenced_reply(tmp_path: Path, settings: Settings) -> None:
 
     result = service.evaluate(str(folder), None)
 
-    assert result[0].verdict == "skip"
+    assert result.results[0].verdict == "skip"
 
 
 def test_eval_second_run_uses_the_cache(tmp_path: Path, settings: Settings) -> None:
@@ -135,7 +211,11 @@ def test_eval_second_run_uses_the_cache(tmp_path: Path, settings: Settings) -> N
 
     result = service.evaluate(str(folder), None)
 
-    assert (result[0].verdict, result[0].cached, len(runner.prompts)) == ("adopt", True, 1)
+    assert (result.results[0].verdict, result.results[0].cached, len(runner.prompts)) == (
+        "adopt",
+        True,
+        1,
+    )
 
 
 def test_eval_asks_again_when_the_draft_changed(tmp_path: Path, settings: Settings) -> None:
@@ -147,7 +227,7 @@ def test_eval_asks_again_when_the_draft_changed(tmp_path: Path, settings: Settin
 
     result = service.evaluate(str(folder), None)
 
-    assert result[0].verdict == "skip"
+    assert result.results[0].verdict == "skip"
 
 
 def test_eval_rejects_and_does_not_cache_a_bad_reply(tmp_path: Path, settings: Settings) -> None:
@@ -159,7 +239,7 @@ def test_eval_rejects_and_does_not_cache_a_bad_reply(tmp_path: Path, settings: S
 
     result = service.evaluate(str(folder), None)
 
-    assert result[0].verdict == "adopt"
+    assert result.results[0].verdict == "adopt"
 
 
 def test_eval_gives_no_verdict_for_a_gone_source(tmp_path: Path, settings: Settings) -> None:
@@ -169,7 +249,7 @@ def test_eval_gives_no_verdict_for_a_gone_source(tmp_path: Path, settings: Setti
 
     result = service.evaluate(str(folder), None)
 
-    assert (result[0].verdict, result[0].reason) == (None, "source gone upstream")
+    assert (result.results[0].verdict, result.results[0].reason) == (None, "source gone upstream")
 
 
 def test_eval_uses_the_catalog_default_model(tmp_path: Path, settings: Settings) -> None:
@@ -423,7 +503,7 @@ def test_update_with_only_skips_calls_no_drafter(tmp_path: Path, settings: Setti
 
     result = service.update(str(folder), with_reviewer=False, model=None)
 
-    assert (result[0].written, len(runner.prompts)) == ((), 1)
+    assert (result.results[0].written, len(runner.prompts)) == ((), 1)
 
 
 def test_update_accepts_a_draft_that_already_has_the_change(
@@ -435,7 +515,7 @@ def test_update_accepts_a_draft_that_already_has_the_change(
 
     result = service.update(str(folder), with_reviewer=False, model=None)
 
-    assert (result[0].written, (folder / "SKILL.md").read_text()) == ((), "old draft")
+    assert (result.results[0].written, (folder / "SKILL.md").read_text()) == ((), "old draft")
 
 
 def test_a_full_draft_with_no_files_is_an_error(tmp_path: Path, settings: Settings) -> None:

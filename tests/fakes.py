@@ -13,8 +13,11 @@ class FakeUpstream:
         self.trees: dict[tuple[str, str, str], str] = {}
         self.diffs: dict[tuple[str, str, str], str] = {}
         self.files: dict[str, dict[str, str]] = {}
+        self.unreachable: set[str] = set()
 
     def tree_sha(self, repo: str, ref: str, path: str) -> str | None:
+        if repo in self.unreachable:
+            raise ToolError(f"git clone {repo} failed: repository not found")
         return self.trees.get((repo, ref, path))
 
     def diff(self, repo: str, old: str, new: str) -> str:
