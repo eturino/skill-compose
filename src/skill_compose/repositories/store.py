@@ -1,4 +1,5 @@
 import json
+import re
 import tomllib
 import unicodedata
 from collections.abc import Iterable
@@ -10,6 +11,8 @@ from skill_compose.domain import Recipe, Source, ToolError
 
 RECIPE_FILE = "compose.toml"
 RESERVED_NAMES = frozenset({RECIPE_FILE, ".git"})
+# A FAT or NTFS short name such as GIT~1 opens the long name it stands for, .git included.
+SHORT_NAME = re.compile(r"~\d")
 
 
 @dataclass(frozen=True)
@@ -125,7 +128,12 @@ def _safe_target(root: Path, name: str) -> Path:
     relative_parts = target.relative_to(root).parts if target.is_relative_to(root) else None
     # A dot path (.gitignore, .envrc, .venv) can hide files from git status or run on its own,
     # and the agent never sees one, so it has no reason to write one.
-    if relative_parts is None or _is_hidden(relative_parts) or _is_reserved(relative_parts):
+    if (
+        relative_parts is None
+        or _is_hidden(relative_parts)
+        or _is_reserved(relative_parts)
+        or any(SHORT_NAME.search(part) for part in relative_parts)
+    ):
         raise ToolError(f"agent returned a file outside the draft: {name!r}")
     return target
 

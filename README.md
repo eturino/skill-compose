@@ -156,7 +156,7 @@ To start a new composite, write the folder and this file by hand, leave out `tre
 - Upstream text and agent replies are untrusted. The agent runs with no tools and only returns text. In a terminal, `diff`, `eval` and `compose` show their control characters as `^[`.
 - A recipe chooses what git clones and what the agent is told, so only folders in the catalog are trusted. A folder outside it, such as a skill someone else published with its own `compose.toml`, is refused with the repos its recipe would clone. Check them, then pass `--trust-recipe` to add the folder to the catalog.
 - Dot-files and dot-folders in a skill folder (`.env`, `.venv`) never go into a prompt. Every other text file there does, git-ignored ones too (`credentials.json`, `node_modules/`), and it reaches whatever agent a `--runner` script calls. Keep secrets out of a skill folder.
-- The tool writes only files inside the skill folder. From agent output it never writes `compose.toml`, a dot-file or dot-folder, or a name with control characters, and it never deletes a file.
+- The tool writes only files inside the skill folder. From agent output it never writes `compose.toml`, a dot-file or dot-folder, a name with control characters, or a short name such as `GIT~1`, and it never deletes a file.
 - Nothing is pinned before `accept`.
 
 ## Develop

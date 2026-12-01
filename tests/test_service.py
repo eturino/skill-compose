@@ -454,6 +454,35 @@ def test_an_agent_cannot_write_a_name_with_control_characters(
     assert (folder / "SKILL.md").read_text() == "old draft"
 
 
+@pytest.mark.parametrize(
+    "name",
+    [".g\u200cit/config", "\u200c.git/config", ".git./config", ".git /config", "GIT~1/config"],
+)
+def test_an_agent_cannot_write_a_filesystem_alias_of_git(
+    tmp_path: Path, settings: Settings, name: str
+) -> None:
+    folder = make_skill(tmp_path, source())
+    reply = json.dumps({"files": {"SKILL.md": "overwritten", name: "evil"}})
+    service = ComposeService(settings, changed_upstream(), ScriptedRunner(reply))
+
+    with pytest.raises(ToolError, match=r"outside the draft|control characters"):
+        service.revise(str(folder), "note", with_reviewer=False, model=None)
+
+    assert (folder / "SKILL.md").read_text() == "old draft"
+
+
+@pytest.mark.parametrize("name", ["COMPOS~1.TOM", "ENVRC~1"])
+def test_an_agent_cannot_write_a_short_name(tmp_path: Path, settings: Settings, name: str) -> None:
+    folder = make_skill(tmp_path, source())
+    reply = json.dumps({"files": {"SKILL.md": "overwritten", name: "evil"}})
+    service = ComposeService(settings, changed_upstream(), ScriptedRunner(reply))
+
+    with pytest.raises(ToolError, match="outside the draft"):
+        service.revise(str(folder), "note", with_reviewer=False, model=None)
+
+    assert (folder / "SKILL.md").read_text() == "old draft"
+
+
 @pytest.mark.parametrize("name", ["refs", "", "SKILL.md/x"])
 def test_an_agent_cannot_write_over_a_folder_or_under_a_file(
     tmp_path: Path, settings: Settings, name: str
