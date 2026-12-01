@@ -1,0 +1,72 @@
+[project]
+name = "skill-compose"
+version = "0.1.0"
+description = "Compose agent skills from tracked upstream sources"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = []
+keywords = ["agent-skills", "claude", "skills", "cli"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development",
+]
+
+[project.urls]
+Repository = "https://github.com/eturino/skill-compose"
+
+[project.scripts]
+skill-compose = "skill_compose.commands.cli:main"
+
+[dependency-groups]
+dev = ["pyright", "pytest", "ruff"]
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[tool.uv]
+# Resolve only releases at least 5 days old, so a freshly compromised release cannot land.
+exclude-newer = "5 days"
+
+[tool.pyright]
+typeCheckingMode = "strict"
+include = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812", # conflicts with ruff format
+    "CPY",    # the LICENSE file covers the repo, no header in each file
+    "D",      # comments only where the logic is unclear, so no mandatory docstrings
+    "EM",     # a message variable before every raise adds a line and no information
+    "TRY003", # same as EM: ToolError messages are the user-facing output
+]
+
+[tool.ruff.lint.per-file-ignores]
+"src/skill_compose/commands/cli.py" = ["T201"] # the commands layer owns stdout and stderr
+"src/skill_compose/repositories/git.py" = ["S603", "S607"] # argv lists, no shell
+"src/skill_compose/repositories/runners.py" = ["S603"] # argv list, no shell
+"tests/*" = [
+    "S101",    # pytest asserts
+    "PLR2004", # expected values are the point of a test
+    "INP001",  # tests are not a package
+    "S603",    # throwaway git repos in repository tests
+    "S607",    # same
+    "ARG002",  # fakes implement an interface and ignore some arguments
+]

@@ -1,0 +1,8 @@
+#!/bin/sh
+# The one check command: lint, format, types, tests. Stops at the first failure.
+set -eu
+cd "$(dirname "$0")/.."
+uv run --frozen ruff check .
+uv run --frozen ruff format --check .
+uv run --frozen pyright
+uv run --frozen pytest

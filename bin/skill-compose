@@ -1,0 +1,6 @@
+#!/bin/sh
+# Runs the CLI from a checkout, without installing it.
+set -eu
+self=$(realpath "$0")
+root=$(dirname "$(dirname "$self")")
+exec uv run --quiet --frozen --project "$root" skill-compose "$@"
