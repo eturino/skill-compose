@@ -21,6 +21,11 @@ CONTRACT_VERSION = 1
 EXIT_CLEAN = 0
 EXIT_FINDINGS = 1
 EXIT_ERROR = 2
+# Control characters in the visible form cat -v uses: ESC is ^[. Newline and tab stay.
+VISIBLE = {
+    **{code: f"^{chr(code ^ 0x40)}" for code in (*range(0x20), 0x7F) if chr(code) not in "\n\t"},
+    **{code: f"\\x{code:02x}" for code in range(0x80, 0xA0)},
+}
 
 
 def main(argv: Sequence[str] | None = None, service: ComposeService | None = None) -> int:
@@ -77,7 +82,7 @@ def _diff(skill: str, service: ComposeService) -> int:
     diffs = service.diff(skill)
     for item in diffs:
         _print_source_line(item.skill, item.status)
-        print(item.text)
+        print(_visible(item.text))
     if not diffs:
         print(f"{skill}: no upstream changes", file=sys.stderr)
     return EXIT_FINDINGS if diffs else EXIT_CLEAN
@@ -144,7 +149,8 @@ def _eval(judgements: Sequence[Judgement], *, as_json: bool) -> int:
             source = item.status.source
             cached = " (cached)" if item.cached else ""
             verdict = item.verdict or item.status.state
-            print(f"{item.skill} {source.repo} {source.path}: {verdict}{cached}: {item.reason}")
+            reason = _visible(item.reason)
+            print(f"{item.skill} {source.repo} {source.path}: {verdict}{cached}: {reason}")
         if not judgements:
             print("skill-compose: no upstream changes to judge", file=sys.stderr)
     return EXIT_FINDINGS if judgements else EXIT_CLEAN
@@ -177,7 +183,15 @@ def _print_compose(result: ComposeResult, *, update: bool) -> None:
     else:
         print(f"{result.skill}: draft unchanged")
     for point in result.open_points:
-        print(f"{result.skill} open reviewer point: {point}")
+        print(f"{result.skill} open reviewer point: {_visible(point)}")
+
+
+def _visible(text: str) -> str:
+    # Upstream and agent text can carry escapes that erase lines in a terminal. A pipe gets the
+    # text as it is, because a pager or a script handles it.
+    if not sys.stdout.isatty():
+        return text
+    return text.translate(VISIBLE)
 
 
 def _print_source_line(skill: str, status: SourceStatus) -> None:

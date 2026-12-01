@@ -136,10 +136,14 @@ def test_runner_passes_the_prompt_on_stdin_and_returns_stdout(tmp_path: Path) ->
     assert runner.run("hello", "haiku") == "hello"
 
 
-def test_runner_passes_the_model(tmp_path: Path) -> None:
+def test_runner_gives_the_agent_no_tools_mcp_servers_or_skills(tmp_path: Path) -> None:
     runner = ClaudeRunner(fake_claude(tmp_path, 'echo "$@"'))
 
-    assert "--model haiku" in runner.run("", "haiku")
+    # Pinned on purpose: these flags are what keeps an agent that reads untrusted text harmless.
+    assert runner.run("", "haiku") == (
+        "-p --model haiku --tools  --safe-mode --strict-mcp-config --disable-slash-commands "
+        "--no-session-persistence --output-format text\n"
+    )
 
 
 def test_runner_raises_on_a_nonzero_exit(tmp_path: Path) -> None:

@@ -69,7 +69,8 @@ From a checkout, `bin/skill-compose <command>` runs the same CLI without install
 `SKILL_COMPOSE_AGENTS_HOME` replaces `~/.agents` and `SKILL_COMPOSE_CACHE` replaces the cache folder. Point both at a temp folder for a trial run away from your real skills:
 
 ```sh
-export SKILL_COMPOSE_AGENTS_HOME=/tmp/trial/agents SKILL_COMPOSE_CACHE=/tmp/trial/cache
+T=$(mktemp -d)
+export SKILL_COMPOSE_AGENTS_HOME=$T/agents SKILL_COMPOSE_CACHE=$T/cache
 ```
 
 ## The usual round
@@ -152,9 +153,9 @@ To start a new composite, write the folder and this file by hand, leave out `tre
 
 ## Safety
 
-- Upstream text and agent replies are untrusted. The agent runs with no tools and only returns text.
+- Upstream text and agent replies are untrusted. The agent runs with no tools and only returns text. In a terminal, `diff`, `eval` and `compose` show their control characters as `^[`.
 - A recipe chooses what git clones and what the agent is told, so only folders in the catalog are trusted. A folder outside it, such as a skill someone else published with its own `compose.toml`, is refused with the repos its recipe would clone. Check them, then pass `--trust-recipe` to add the folder to the catalog.
-- Dot-files and dot-folders in a skill folder (`.env`, `.venv`) never go into a prompt.
+- Dot-files and dot-folders in a skill folder (`.env`, `.venv`) never go into a prompt. Every other text file there does, git-ignored ones too (`credentials.json`, `node_modules/`), and it reaches whatever agent a `--runner` script calls. Keep secrets out of a skill folder.
 - The tool writes only files inside the skill folder. From agent output it never writes `compose.toml`, a dot-file or dot-folder, or a name with control characters, and it never deletes a file.
 - Nothing is pinned before `accept`.
 

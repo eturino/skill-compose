@@ -12,7 +12,10 @@ from skill_compose.services.compose import ComposeService
 REPO = "https://example.test/up.git"
 
 
-def make_service(tmp_path: Path, *replies: str) -> tuple[ComposeService, Path]:
+ESCAPES = "\x1b[1A\x1b[2K"
+
+
+def make_service(tmp_path: Path, *replies: str, diff: str = "+line") -> tuple[ComposeService, Path]:
     folder = tmp_path / "x"
     folder.mkdir()
     source = Source(REPO, "main", "skills/a", OLD, "base")
@@ -20,7 +23,7 @@ def make_service(tmp_path: Path, *replies: str) -> tuple[ComposeService, Path]:
     store.add_to_catalog(make_settings(tmp_path).catalog, folder.resolve())
     upstream = FakeUpstream()
     upstream.trees[(REPO, "main", "skills/a")] = NEW
-    upstream.diffs[(REPO, OLD, NEW)] = "+line"
+    upstream.diffs[(REPO, OLD, NEW)] = diff
     return ComposeService(make_settings(tmp_path), upstream, ScriptedRunner(*replies)), folder
 
 
@@ -187,3 +190,50 @@ def test_compose_lists_new_files_on_their_own_line(
     assert capsys.readouterr().out == (
         "x wrote SKILL.md, scripts/new.py in 1 round(s)\nx new files: scripts/new.py\n"
     )
+
+
+def test_diff_on_a_terminal_shows_upstream_control_characters(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, folder = make_service(tmp_path, diff=f"+line{ESCAPES}\r\n\t+next")
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+
+    main(["diff", str(folder)], service)
+
+    assert capsys.readouterr().out.endswith("+line^[[1A^[[2K^M\n\t+next\n")
+
+
+def test_diff_into_a_pipe_keeps_the_upstream_bytes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    service, folder = make_service(tmp_path, diff=f"+line{ESCAPES}")
+
+    main(["diff", str(folder)], service)
+
+    assert capsys.readouterr().out.endswith(f"+line{ESCAPES}\n")
+
+
+def test_eval_on_a_terminal_shows_control_characters_in_the_reason(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reply = json.dumps({"verdict": "skip", "reason": f"fine{ESCAPES}"})
+    service, folder = make_service(tmp_path, reply)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+
+    main(["eval", str(folder)], service)
+
+    assert capsys.readouterr().out.endswith(": skip: fine^[[1A^[[2K\n")
+
+
+def test_a_reviewer_point_on_a_terminal_shows_control_characters(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reject = json.dumps({"approved": False, "points": [f"long{ESCAPES}"]})
+    unchanged = json.dumps({"files": {}})
+    service, folder = make_service(tmp_path, *[unchanged, reject] * 3)
+    (folder / "SKILL.md").write_text(OLD)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+
+    main(["compose", str(folder), "--feedback", "n", "--with-reviewer"], service)
+
+    assert capsys.readouterr().out.endswith("x open reviewer point: long^[[1A^[[2K\n")

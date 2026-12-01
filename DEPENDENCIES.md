@@ -20,7 +20,7 @@ No runtime dependencies.
 | Package | Range | Why |
 | --- | --- | --- |
 | `ruff` | any (dev) | Lint and format, `select = ["ALL"]`. |
-| `pyright` | any (dev) | Strict type check. Pulls `nodeenv`, which downloads Node on first run. |
+| `pyright` | any (dev) | Strict type check. Pulls `nodeenv`, which downloads Node on first run, and then fetches the pyright npm package. Neither is hashed in `uv.lock` or held by the release-age gate. Accepted: dev and CI only, with a read-only CI token and no repo secrets. |
 | `pytest` | any (dev) | Tests. |
 | `uv_build` | `>=0.9,<1` (build) | Build backend for the `skill-compose` console script. |
 

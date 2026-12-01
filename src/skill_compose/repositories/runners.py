@@ -12,7 +12,8 @@ class ClaudeRunner:
 
     def run(self, prompt: str, model: str) -> str:
         # No tools and no customizations: upstream text in the prompt is untrusted, so the agent
-        # can only return text, and the service validates that before writing anything.
+        # can only return text, and the service validates that before writing anything. The MCP
+        # and slash-command flags repeat part of --safe-mode, in case its meaning changes.
         command = [
             self._binary,
             "-p",
@@ -21,6 +22,8 @@ class ClaudeRunner:
             "--tools",
             "",
             "--safe-mode",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
             "--no-session-persistence",
             "--output-format",
             "text",
