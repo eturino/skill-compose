@@ -231,3 +231,59 @@ def test_a_catalog_that_is_not_utf8_is_a_tool_error(tmp_path: Path) -> None:
 
     with pytest.raises(ToolError, match="cannot read catalog"):
         store.load_catalog(catalog)
+
+
+def test_add_to_catalog_leaves_comments_keys_and_home_paths_as_written(tmp_path: Path) -> None:
+    catalog = tmp_path / "skill-compose.toml"
+    catalog.write_text(
+        '# my skills\nmodel = "opus"  # cheap enough\nskills = [\n    "~/skills/x",  # old\n]\n'
+        "\n[later]\nkey = 1\n"
+    )
+
+    store.add_to_catalog(catalog, Path("/a/b"))
+
+    assert catalog.read_text() == (
+        '# my skills\nmodel = "opus"  # cheap enough\nskills = [\n    "~/skills/x",  # old\n'
+        '    "/a/b",\n]\n\n[later]\nkey = 1\n'
+    )
+
+
+def test_add_to_catalog_extends_a_one_line_list(tmp_path: Path) -> None:
+    catalog = tmp_path / "skill-compose.toml"
+    catalog.write_text('skills = ["/a"]\n')
+
+    store.add_to_catalog(catalog, Path("/b"))
+
+    assert catalog.read_text() == 'skills = ["/a", "/b"]\n'
+
+
+def test_add_to_catalog_adds_the_list_when_the_catalog_has_none(tmp_path: Path) -> None:
+    catalog = tmp_path / "skill-compose.toml"
+    catalog.write_text('model = "opus"\n')
+
+    store.add_to_catalog(catalog, Path("/a"))
+
+    assert catalog.read_text() == 'skills = [\n    "/a",\n]\nmodel = "opus"\n'
+
+
+def test_add_to_catalog_writes_a_folder_under_home_with_a_tilde(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    catalog = tmp_path / "skill-compose.toml"
+
+    store.add_to_catalog(catalog, tmp_path / "skills" / "y")
+
+    assert catalog.read_text() == 'skills = [\n    "~/skills/y",\n]\n'
+
+
+def test_add_to_catalog_of_a_folder_listed_with_a_tilde_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    catalog = tmp_path / "skill-compose.toml"
+    catalog.write_text('skills = ["~/skills/x"]  # mine\n')
+
+    store.add_to_catalog(catalog, tmp_path / "skills" / "x")
+
+    assert catalog.read_text() == 'skills = ["~/skills/x"]  # mine\n'

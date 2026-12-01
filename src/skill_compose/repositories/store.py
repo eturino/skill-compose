@@ -62,15 +62,14 @@ def load_catalog(path: Path) -> Catalog:
 
 
 def add_to_catalog(path: Path, skill_path: Path) -> None:
-    catalog = load_catalog(path)
-    if skill_path in catalog.skills:
+    if skill_path.resolve() in {entry.resolve() for entry in load_catalog(path).skills}:
         return
-    # shortcut: rewriting drops hand-written comments in the catalog, keep them out or parse TOML
-    # with a round-trip library if anyone wants them.
-    lines = [] if catalog.model is None else [f"model = {_toml(catalog.model)}"]
-    lines.append(f"skills = {_toml_list(str(p) for p in (*catalog.skills, skill_path))}")
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    edited = _with_skill(text, _home_spelling(skill_path))
+    if edited is None:
+        raise ToolError(f"cannot add {skill_path} to catalog {path}: add it to skills by hand")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.write_text(edited, encoding="utf-8")
 
 
 def read_draft(skill_path: Path) -> dict[str, str]:
@@ -133,6 +132,39 @@ def _safe_target(root: Path, name: str) -> Path:
 
 def _under_a_file(target: Path) -> bool:
     return any(parent.exists() and not parent.is_dir() for parent in target.parents)
+
+
+def _with_skill(text: str, entry: str) -> str | None:
+    # Inserts into the text rather than rewriting it, so comments, unknown keys and ~ paths stay as
+    # written. Only an insert that parses to the old catalog plus the entry is kept.
+    data = tomllib.loads(text)
+    item = _toml(entry)
+    if "skills" not in data:
+        return f"skills = [\n    {item},\n]\n{text}"
+    expected: dict[str, object] = {**data, "skills": [*_items(data["skills"]), entry]}
+    for end in (index for index, char in enumerate(text) if char == "]"):
+        line = text.rfind("\n", 0, end) + 1
+        candidates = [(end, f", {item}"), (end, item)]
+        if not text[line:end].strip():
+            candidates.insert(0, (line, f"    {item},\n"))
+        for at, insert in candidates:
+            edited = text[:at] + insert + text[at:]
+            if _parses_to(edited, expected):
+                return edited
+    return None
+
+
+def _parses_to(text: str, expected: dict[str, object]) -> bool:
+    try:
+        return tomllib.loads(text) == expected
+    except tomllib.TOMLDecodeError:
+        return False
+
+
+def _home_spelling(path: Path) -> str:
+    # A catalog kept in a dotfiles repo must work on a machine with another home folder.
+    home = Path.home().resolve()
+    return str(Path("~") / path.relative_to(home)) if path.is_relative_to(home) else str(path)
 
 
 def _is_hidden(parts: tuple[str, ...]) -> bool:

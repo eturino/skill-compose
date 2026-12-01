@@ -149,7 +149,7 @@ role = "base"
 
 To start a new composite, write the folder and this file by hand, leave out `tree-sha`, and run `compose <folder> --trust-recipe`.
 
-`~/.agents/skill-compose.toml` is the catalog: `skills`, a list of folders, and an optional `model`. Clones, cached verdicts and the last version shown per source live in `~/.cache/skill-compose/`.
+`~/.agents/skill-compose.toml` is the catalog: `skills`, a list of folders, and an optional `model`. Adding a skill adds one entry to `skills`, as `~/...` when the folder is under your home, and leaves the rest of the file as you wrote it. Clones, cached verdicts and the last version shown per source live in `~/.cache/skill-compose/`.
 
 ## Safety
 
