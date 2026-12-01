@@ -454,6 +454,35 @@ def test_an_agent_cannot_write_a_name_with_control_characters(
     assert (folder / "SKILL.md").read_text() == "old draft"
 
 
+@pytest.mark.parametrize("name", ["refs", "", "SKILL.md/x"])
+def test_an_agent_cannot_write_over_a_folder_or_under_a_file(
+    tmp_path: Path, settings: Settings, name: str
+) -> None:
+    folder = make_skill(tmp_path, source())
+    (folder / "refs").mkdir()
+    reply = json.dumps({"files": {"SKILL.md": "overwritten", name: "evil"}})
+    service = ComposeService(settings, changed_upstream(), ScriptedRunner(reply))
+
+    with pytest.raises(ToolError, match="a folder or under a file"):
+        service.revise(str(folder), "note", with_reviewer=False, model=None)
+
+    assert (folder / "SKILL.md").read_text() == "old draft"
+
+
+def test_an_agent_cannot_return_a_file_and_a_file_under_it(
+    tmp_path: Path, settings: Settings
+) -> None:
+    folder = make_skill(tmp_path, source())
+    reply = json.dumps({"files": {"SKILL.md": "overwritten", "a": "x", "a/b": "y"}})
+    service = ComposeService(settings, changed_upstream(), ScriptedRunner(reply))
+
+    with pytest.raises(ToolError, match="a folder or under a file"):
+        service.revise(str(folder), "note", with_reviewer=False, model=None)
+
+    written = (sorted(p.name for p in folder.iterdir()), (folder / "SKILL.md").read_text())
+    assert written == (["SKILL.md", "compose.toml"], "old draft")
+
+
 def test_compose_names_the_files_it_created(tmp_path: Path, settings: Settings) -> None:
     folder = make_skill(tmp_path, source())
     reply = json.dumps({"files": {"SKILL.md": "new", "scripts/json.py": "x"}})
@@ -682,6 +711,27 @@ def test_adopt_refuses_a_folder_with_a_recipe(tmp_path: Path, settings: Settings
         service.adopt(str(folder))
 
 
+def test_adopt_of_a_skill_md_that_is_not_utf8_is_a_tool_error(
+    tmp_path: Path, settings: Settings
+) -> None:
+    folder = tmp_path / "fork"
+    folder.mkdir()
+    (folder / "SKILL.md").write_bytes(b"---\nname: \xff\n---\n")
+    service = ComposeService(settings, FakeUpstream(), ScriptedRunner())
+
+    with pytest.raises(ToolError, match="cannot read"):
+        service.adopt(str(folder))
+
+
+def test_adopt_that_cannot_copy_the_install_is_a_tool_error(settings: Settings) -> None:
+    install_npx(settings, "x", "skills/x/SKILL.md")
+    settings.custom_skills.write_text("a file where the folder should be")
+    service = ComposeService(settings, FakeUpstream(), ScriptedRunner())
+
+    with pytest.raises(ToolError, match="cannot copy"):
+        service.adopt("x")
+
+
 def test_adopt_without_fork_keys_asks_for_a_hand_recipe(tmp_path: Path, settings: Settings) -> None:
     folder = tmp_path / "plain"
     folder.mkdir()
@@ -796,9 +846,10 @@ def test_adopt_refuses_a_frontmatter_repo_outside_github(
         service.adopt(str(folder))
 
 
-def test_a_bad_lock_file_is_a_tool_error(settings: Settings) -> None:
+@pytest.mark.parametrize("content", [b"not json", b'{"skills": "\xff"}'])
+def test_a_bad_lock_file_is_a_tool_error(settings: Settings, content: bytes) -> None:
     settings.agents_home.mkdir(parents=True)
-    settings.skill_lock.write_text("not json")
+    settings.skill_lock.write_bytes(content)
     service = ComposeService(settings, FakeUpstream(), ScriptedRunner())
 
     with pytest.raises(ToolError, match="cannot read lock file"):

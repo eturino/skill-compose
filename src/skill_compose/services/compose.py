@@ -336,7 +336,10 @@ class ComposeService:
             )
         except (KeyError, TypeError) as error:
             raise ToolError(f"{skill}: bad lock entry: {error!r}") from error
-        shutil.copytree(installed, target, symlinks=True)
+        try:
+            shutil.copytree(installed, target, symlinks=True)
+        except OSError as error:
+            raise ToolError(f"{skill}: cannot copy {installed} to {target}: {error}") from error
         return self._write_adopted(target, source, f"npx skills remove --global {skill}")
 
     def _write_adopted(self, folder: Path, source: Source, removal: str | None) -> AdoptResult:
@@ -352,7 +355,7 @@ class ComposeService:
             return skills[skill]
         except FileNotFoundError as error:
             raise ToolError(f"{skill}: no such folder, and no lock file at {lock}") from error
-        except json.JSONDecodeError as error:
+        except (json.JSONDecodeError, UnicodeDecodeError) as error:
             raise ToolError(f"cannot read lock file {lock}: {error}") from error
         except KeyError as error:
             raise ToolError(
@@ -417,7 +420,11 @@ def _source_from_frontmatter(folder: Path) -> Source:
     skill_file = folder / "SKILL.md"
     if not skill_file.is_file():
         raise ToolError(f"{folder.name}: no SKILL.md")
-    header = FRONTMATTER.match(skill_file.read_text(encoding="utf-8"))
+    try:
+        text = skill_file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise ToolError(f"{folder.name}: cannot read {skill_file}: {error}") from error
+    header = FRONTMATTER.match(text)
     keys = dict(FORK_KEYS.findall(header.group(1))) if header else {}
     if "forked-from" in keys and "fork-base-tree" in keys:
         url = FORK_URL.fullmatch(keys["forked-from"])

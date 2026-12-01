@@ -216,3 +216,18 @@ def test_add_to_catalog_keeps_the_model_and_is_idempotent(tmp_path: Path) -> Non
     store.add_to_catalog(catalog, Path("/a/b"))
 
     assert store.load_catalog(catalog) == store.Catalog("opus", (Path("/a/b"),))
+
+
+def test_a_recipe_that_is_not_utf8_is_a_tool_error(tmp_path: Path) -> None:
+    (tmp_path / "compose.toml").write_bytes(b'brief = "\xff"\n')
+
+    with pytest.raises(ToolError, match="cannot read recipe"):
+        store.load_recipe(tmp_path)
+
+
+def test_a_catalog_that_is_not_utf8_is_a_tool_error(tmp_path: Path) -> None:
+    catalog = tmp_path / "skill-compose.toml"
+    catalog.write_bytes(b'model = "\xff"\n')
+
+    with pytest.raises(ToolError, match="cannot read catalog"):
+        store.load_catalog(catalog)

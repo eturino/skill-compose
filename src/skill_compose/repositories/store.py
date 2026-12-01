@@ -27,7 +27,7 @@ def load_recipe(skill_path: Path) -> Recipe:
             feedback=tuple(_text(note) for note in _items(data.get("feedback", []))),
             sources=tuple(_parse_source(item) for item in _items(data["source"])),
         )
-    except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError) as error:
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, KeyError, TypeError) as error:
         raise ToolError(f"cannot read recipe {path}: {error}") from error
 
 
@@ -57,7 +57,7 @@ def load_catalog(path: Path) -> Catalog:
             model=None if model is None else _text(model),
             skills=tuple(Path(_text(item)).expanduser() for item in _items(data.get("skills", []))),
         )
-    except (OSError, tomllib.TOMLDecodeError, TypeError) as error:
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, TypeError) as error:
         raise ToolError(f"cannot read catalog {path}: {error}") from error
 
 
@@ -97,6 +97,13 @@ def read_draft(skill_path: Path) -> dict[str, str]:
 def write_draft(skill_path: Path, files: dict[str, str]) -> None:
     root = skill_path.resolve()
     targets = {name: _safe_target(root, name) for name in files}
+    folders = {parent for target in targets.values() for parent in target.parents}
+    # Checked before the first write, so a bad name leaves the draft as it was.
+    for name, target in targets.items():
+        if target in folders or target.is_dir() or _under_a_file(target):
+            raise ToolError(
+                f"agent returned a file name that is a folder or under a file: {name!r}"
+            )
     for name, target in targets.items():
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(files[name], encoding="utf-8")
@@ -122,6 +129,10 @@ def _safe_target(root: Path, name: str) -> Path:
     if relative_parts is None or _is_hidden(relative_parts) or _is_reserved(relative_parts):
         raise ToolError(f"agent returned a file outside the draft: {name!r}")
     return target
+
+
+def _under_a_file(target: Path) -> bool:
+    return any(parent.exists() and not parent.is_dir() for parent in target.parents)
 
 
 def _is_hidden(parts: tuple[str, ...]) -> bool:
