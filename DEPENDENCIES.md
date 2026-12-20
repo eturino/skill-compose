@@ -1,6 +1,6 @@
 # Dependency State
 
-Last reviewed: 2026-12-01
+Last reviewed: 2026-12-20
 
 Dependency policy and the log of upgrade passes.
 Full per-pass detail lives in `git log -p DEPENDENCIES.md uv.lock`.
@@ -28,32 +28,38 @@ No runtime dependencies.
 
 None.
 
-## Last upgrade pass (2026-12-01)
+## Last upgrade pass (2026-12-20)
 
-5-day gate.
+Base `7a666d7` (origin/main), 5-day gate, local branch `chore/deps-upgrade` (manual pass, no PR).
 
 | Package | From | To | Notes |
 | --- | --- | --- | --- |
-| `ruff` | 0.17.4 | 0.17.6 | |
-| `packaging` | 26.3 | 26.4 | transitive, via pytest |
-| `actions/checkout` | v4 | v7.0.1 (SHA) | Majors crossed: node 24 runtime, credentials in a separate file, fork checkout blocked for `pull_request_target`. None apply here. |
-| `astral-sh/setup-uv` | v6 | v10.4.0 (SHA), uv `0.13.10` | Majors crossed: node 24, removed `server-url` and old manifest inputs, cache pruning off by default, cache off for untrusted events. None apply here. |
+| `ruff` | 0.17.6 | 0.17.7 | 0.17.8 (2026-12-17) is inside the gate. |
+| uv (CI `setup-uv` `version:`) | 0.13.10 | 0.13.15 | 0.14.0 (2026-12-17) is inside the gate. Local Homebrew uv is already 0.14.0; the next pass moves CI to it. |
+| `astral-sh/setup-uv` | v10.4.0 | v10.4.2 (SHA) | Patch releases: known checksums, mirror-setting fix. |
 
-**Majors landed:** the two action pins above.
+**Majors landed:** none. Python: `.python-version` names `3.15`, which floats to 3.15.3, the newest release. The CI matrix floor stays 3.12 (`requires-python`).
 
-**Skipped this round:** none. Nothing newer sits inside the gate (`uv lock --upgrade --dry-run` without the gate showed the same two moves).
+**Skipped this round:**
 
-**Nested refresh:** `uv lock --upgrade` moved `ruff` and `packaging`. **Security:** no advisory scan for Python yet (no `pip-audit` installed).
+| Package | Wanted | Reason |
+| --- | --- | --- |
+| `ruff` | 0.17.8 | Published 2026-12-17, inside the gate until 2026-12-22. |
+| uv | 0.14.0 | Published 2026-12-17, inside the gate until 2026-12-22. |
+| `uv_build` | 0.14.0 | Same date; resolves at build time inside `>=0.9,<1`. |
+
+**Nested refresh:** `uv lock --upgrade` moved `ruff` only. **Security:** no advisory scan for Python yet (no `pip-audit` installed).
 
 **LLM models:** none pinned in code. The default agent model is the alias `sonnet` (`services/compose.py`), which follows the newest Sonnet.
 
-**Still outdated after this pass:** none.
+**Still outdated after this pass:** `ruff` 0.17.8 and uv 0.14.0 (inside the gate).
 
-**Tested:** `bin/gate` exit 0: ruff clean, pyright 0 errors, pytest 88 passed. `uv build` exit 0 with `uv_build` 0.13.10.
+**Tested:** `bin/gate` exit 0: ruff "All checks passed!", "23 files already formatted", pyright "0 errors, 0 warnings, 0 informations", pytest "141 passed". `uv build` exit 0 with uv 0.13.15. CI not run (no push).
 
 ## Upgrade history
 
 One line per pass, newest first.
 
+- **2026-12-20**: `ruff` 0.17.7, uv 0.13.15 in CI, `setup-uv` v10.4.2
 - **2026-12-01**: `ruff` 0.17.6, `packaging` 26.4, actions pinned by SHA (`checkout` v7.0.1, `setup-uv` v10.4.0), uv 0.13.10 in CI
 - **2026-11-13**: first recorded pass, `ruff` 0.17.4
